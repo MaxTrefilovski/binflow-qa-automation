@@ -1,0 +1,31 @@
+name: Warehouse regression
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest -v --alluredir=results --html=report.html --self-contained-html
+      - uses: actions/setup-java@v4
+        if: always()
+        with:
+          distribution: temurin
+          java-version: "17"
+      - if: always()
+        run: npx --yes allure-commandline@2.34.1 generate results --clean --single-file -o allure-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: warehouse-reports
+          path: |
+            results/
+            report.html
+            allure-report/
