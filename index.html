@@ -1,0 +1,102 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binflow · Учебный склад</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#192842;font:15px "Segoe UI",sans-serif}
+header{background:#14253f;color:white}nav,main{max-width:1130px;margin:auto;padding:20px}
+nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+strong{font-size:23px;letter-spacing:-1px}i{color:#69debc;font-style:normal}small,label{color:#546781;font-weight:600}
+section,form,article{background:white;border:1px solid #dfe5ef;border-radius:14px;padding:22px}
+#login{max-width:370px;margin:12vh auto}label{display:block;font-size:13px;margin:15px 0}
+input,select,button{padding:11px 13px;font:inherit;border:1px solid #cdd7e3;border-radius:8px;background:white;color:inherit}
+input,select{width:100%;margin-top:6px;color:#192842;font-size:15px}
+button{color:white;background:#096854;border:none;cursor:pointer;font-weight:600}
+button:hover{background:#075247}form button{width:100%}nav button{background:#304460}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:20px;align-items:start}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-bottom:20px}
+b{display:block;font-size:30px;margin-top:6px}article:first-child{background:#d7f6eb;color:#08634f}
+h1{font-size:30px;margin:12px 0 22px}h2{font-size:18px;margin:0 0 14px}
+table{width:100%;border-collapse:collapse;text-align:right}th,td{padding:14px 6px;border-bottom:1px solid #edf0f5}
+th{font-size:12px;color:#526682}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+td:first-child{color:#096854;font-weight:600}td:last-child{font-weight:bold}
+section{margin-bottom:18px;overflow:auto}#message{font-weight:600;color:#097056}#message.err{color:#aa3030}
+#history div{padding:8px 0;border-top:1px solid #edf0f5} [hidden]{display:none!important}
+@media(max-width:780px){.grid{grid-template-columns:100%}article,section{padding:10px}.cards{gap:4px}main{padding:12px}nav span{display:none}}
+</style>
+<header><nav><strong><i>◈</i> Binflow</strong><span>Учебный склад</span><button hidden id="exit">Выйти</button></nav></header>
+<main>
+<form id="login"><h1>Вход на склад</h1><small>Демо-доступ · demo / demo</small>
+<label>Логин<input id="user" required></label><label>Пароль<input id="pwd" type="password" required></label>
+<button>Войти</button></form>
+<p id="message" role="status"></p>
+<div id="desk" hidden>
+<div class="line"><h1>Остатки на складе</h1><button id="refresh">Обновить</button></div>
+<div class="cards"><article><small>Всего единиц</small><b id="total"></b></article><article><small>Ячейка A</small><b id="a"></b></article><article><small>Ячейка B</small><b id="b"></b></article></div>
+<div class="grid"><div><section><h2>Товары</h2><table><thead><tr><th>Артикул</th><th>Название</th><th>A</th><th>B</th><th>Всего</th></tr></thead><tbody id="rows"></tbody></table></section>
+<section><h2>Последние операции</h2><div id="history"></div></section></div>
+<form id="action"><h2>Складская операция</h2>
+<label>Операция<select id="op"></select></label>
+<label>Артикул<select id="sku"></select></label>
+<label hidden>Новый артикул<input id="code" placeholder="BX-03"></label>
+<label hidden>Название<input id="title" maxlength="60"></label>
+<label>Ячейка<select id="bin"><option>A</option><option>B</option></select></label>
+<label hidden>Куда<select id="dest"><option>B</option><option>A</option></select></label>
+<label>Количество<input id="qty" type="number" value="1" min="0"></label>
+<button>Выполнить</button></form></div></div></main>
+<script>
+const $=id=>document.getElementById(id);
+const names={receive:'Приёмка',move:'Перемещение',ship:'Отгрузка',count:'Инвентаризация',create:'Создание товара',rename:'Переименование'};
+let token='';
+for(const [id,name] of Object.entries(names)) $('op').add(new Option(name,id));
+function notify(text,error=false){
+ $('message').textContent=text;
+ $('message').className=error?'err':'';
+}
+async function request(path,data={}){
+ const response=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Session':token},body:JSON.stringify(data)});
+ const result=await response.json();
+ if(!response.ok) throw Error(result.error);
+ return result;
+}
+function guard(fn){return async event=>{
+ event.preventDefault();
+ try{await fn()}catch(error){notify(error.message,true)}
+}}
+$('op').onchange=()=>{
+ const op=$('op').value, info=['create','rename'].includes(op);
+ for(const [id,show] of Object.entries({sku:op!='create',code:op=='create',title:info,bin:!info,dest:op=='move',qty:!info})){
+  $(id).parentElement.hidden=!show; $(id).disabled=!show;
+ }
+ $('qty').min=op=='count'?0:1;
+};
+$('op').onchange();
+async function render(selected=$('sku').value){
+ const {items,log}=await request('stock');
+ $('rows').replaceChildren();$('sku').replaceChildren();
+ let a=0,b=0;
+ for(const [sku,item] of Object.entries(items)){
+  const row=$('rows').insertRow();
+  for(const value of [sku,item.name,item.A,item.B,item.A+item.B])row.insertCell().textContent=value;
+  $('sku').add(new Option(sku+' · '+item.name,sku));a+=item.A;b+=item.B;
+ }
+ if(items[selected])$('sku').value=selected;
+ $('a').textContent=a;$('b').textContent=b;$('total').textContent=a+b;
+ $('history').textContent=log.length?'':'Операций пока нет';
+ for(const entry of log){
+  const line=document.createElement('div');
+  line.textContent=[names[entry.op.slice(1)],entry.sku,entry.name??entry.bin,entry.to?'→ '+entry.to:null,entry.qty].filter(v=>v!=null).join('   ·   ');
+  $('history').append(line);
+ }
+}
+$('login').onsubmit=guard(async()=>{
+ token=(await request('login',{user:$('user').value,password:$('pwd').value})).token;
+ await render();$('desk').hidden=$('exit').hidden=false;$('login').hidden=true;notify('');
+});
+$('action').onsubmit=guard(async()=>{
+ const op=$('op').value, sku=op=='create'?$('code').value.trim():$('sku').value;
+ const data=['create','rename'].includes(op)?{sku,name:$('title').value}:{sku,bin:$('bin').value,qty:$('qty').valueAsNumber};
+ if(op=='move')data.to=$('dest').value;
+ await request(op,data);await render(sku);notify(names[op]+' · '+sku+' · Готово');
+});
+$('refresh').onclick=guard(async()=>{await render();notify('Остатки обновлены')});
+$('exit').onclick=guard(async()=>{await request('logout');location.reload()});
+</script></html>
